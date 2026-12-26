@@ -12,6 +12,8 @@ Build and open the window:
 scripts/build-app.sh && open build/suRemover.app
 ```
 
+Choose an app from the list, or drop one on the window or the Dock icon.
+
 Or use the command line:
 
 ```bash
@@ -38,6 +40,7 @@ swift run suremover firefox
 - `Sources/suRemoverApp`: the SwiftUI window
 - `Sources/suremover`: the command-line tool
 - `scripts/build-app.sh`: packages the window as `build/suRemover.app`; Xcode is not needed
+- `scripts/make-icon.swift`: draws `Resources/AppIcon.icns`
 - `Tests`: run against fake apps in a temporary folder
 
 ## Test

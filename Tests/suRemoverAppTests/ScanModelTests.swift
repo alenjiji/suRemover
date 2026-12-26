@@ -101,4 +101,69 @@ import Testing
             #expect(!total.isPartial)
         }
     }
+
+    @Test func sortsLargestFirstInsideEachGroup() async throws {
+        try await withModel { model, base in
+            // The cache is made larger than the app, which category order lists first.
+            try Data(count: 500_000).write(to: base.appendingPathComponent("home/Library/Caches/com.acme.Foo/blob"))
+            model.selection = base.path + "/Applications/Foo.app"
+            model.sort = .size
+            #expect(model.measureSizes, "sorting by size must measure sizes")
+            model.scan()
+            await model.scanTask?.value
+            #expect(model.groups.map(\.confidence) == [.high, .medium, .low])
+            #expect(model.groups[0].items.map(\.category) == [.caches, .app])
+            model.measureSizes = false
+            #expect(model.sort == .category, "size order makes no sense without sizes")
+            #expect(model.groups[0].items.map(\.category) == [.app, .caches])
+        }
+    }
+
+    @Test func unknownSizesComeLastAndTiesKeepTheirOrder() throws {
+        func item(_ name: String, _ size: Int64?) throws -> FoundItem {
+            var json: [String: Any] = ["path": name, "category": "Caches", "confidence": "high", "reason": "",
+                                       "isShared": false, "requiresAdmin": false]
+            json["size"] = size
+            return try JSONDecoder().decode(FoundItem.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let items = try [item("unknown", nil), item("a", 5), item("zero", 0), item("b", 5), item("big", 9)]
+        #expect(ScanModel.largestFirst(items).map(\.path) == ["big", "a", "b", "zero", "unknown"])
+    }
+
+    @Test func opensADroppedAppFromAnywhere() async throws {
+        try await withModel { model, base in
+            let outside = base.appendingPathComponent("Downloads/New.app")
+            try FileManager.default.createDirectory(at: outside.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: base.appendingPathComponent("Applications/Foo.app"), to: outside)
+            model.search = "bar"
+            model.open([outside])
+            #expect(model.selection == outside.path)
+            #expect(model.search.isEmpty, "the search must not hide the dropped app")
+            #expect(model.apps.map(\.displayName) == ["Bar", "Foo", "New"])
+            model.open([outside])
+            #expect(model.apps.count == 3)
+            await model.loadApps()
+            #expect(model.apps.count == 3, "reloading must keep it")
+            #expect(model.selection == outside.path)
+        }
+    }
+
+    @Test func droppingAnInstalledAppJustSelectsIt() async throws {
+        try await withModel { model, base in
+            model.open([base.appendingPathComponent("Applications/Bar.app")])
+            #expect(model.selection == base.path + "/Applications/Bar.app")
+            #expect(model.apps.count == 2)
+        }
+    }
+
+    @Test func rejectsDropsItCannotScan() async throws {
+        try await withModel { model, base in
+            model.open([base.appendingPathComponent("home")])
+            #expect(model.dropError?.contains("is not an app") == true)
+            model.dropError = nil
+            model.open([base.appendingPathComponent("Applications/Foo.app"), base.appendingPathComponent("Applications/Bar.app")])
+            #expect(model.dropError != nil)
+            #expect(model.selection == nil)
+        }
+    }
 }

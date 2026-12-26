@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var model: ScanModel
+    @State private var isDropTarget = false
 
     var body: some View {
         NavigationSplitView {
@@ -10,9 +11,25 @@ struct ContentView: View {
         } detail: {
             detail.frame(minWidth: 480, minHeight: 360)
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            model.open(urls)
+            return true
+        } isTargeted: { isDropTarget = $0 }
+        .overlay { if isDropTarget { DropHighlight() } }
+        // Apps dropped on the Dock icon arrive here.
+        .onOpenURL { model.open([$0]) }
+        .alert("Cannot scan this", isPresented: showsDropError) {
+            Button("OK") {}
+        } message: {
+            Text(model.dropError ?? "")
+        }
         .task { await model.loadApps() }
         .onChange(of: model.selection) { _ in model.scan() }
         .onChange(of: model.measureSizes) { _ in model.scan() }
+    }
+
+    private var showsDropError: Binding<Bool> {
+        Binding { model.dropError != nil } set: { if !$0 { model.dropError = nil } }
     }
 
     private var sidebar: some View {
@@ -42,7 +59,7 @@ struct ContentView: View {
         } else if model.selection != nil {
             ProgressView("Scanning…")
         } else {
-            Placeholder(symbol: "magnifyingglass", title: "Choose an app",
+            Placeholder(symbol: "magnifyingglass", title: "Choose an app, or drop one here",
                         message: "See the files it keeps on this Mac. Nothing is changed or removed.")
         }
     }
@@ -61,7 +78,7 @@ struct ReportView: View {
                 ForEach(model.groups, id: \.confidence) { group in
                     // A plain row, not a section header: a pinned header can lag behind
                     // the scroll position and label guesses as certain.
-                    GroupHeader(confidence: group.confidence, count: group.items.count)
+                    GroupHeader(confidence: group.confidence, items: group.items)
                     ForEach(group.items, id: \.path) { ItemRow(item: $0, showsSize: hasSizes) }
                 }
             }
@@ -76,6 +93,11 @@ struct ReportView: View {
                     Text("High only").tag(Confidence.high)
                 }
                 .help("Choose how certain a match must be to appear")
+                Picker("Sort", selection: $model.sort) {
+                    Text("By category").tag(SortOrder.category)
+                    Text("By size").tag(SortOrder.size)
+                }
+                .help("Sort each group. Sorting by size measures disk space first.")
                 Toggle(isOn: $model.measureSizes) { Label("Sizes", systemImage: "internaldrive") }
                     .help("Measure disk space. macOS may ask for permission to read other apps' data.")
                 Button { model.scan() } label: { Label("Scan Again", systemImage: "arrow.clockwise") }
@@ -101,10 +123,7 @@ struct ReportView: View {
             VStack(alignment: .trailing, spacing: 3) {
                 let items = model.groups.flatMap(\.items)
                 Text(items.count == 1 ? "1 item" : "\(items.count) items").font(.headline)
-                if let total = ScanModel.totalSize(items) {
-                    Text((total.isPartial ? "At least " : "") + total.bytes.formatted(.byteCount(style: .file)))
-                        .foregroundStyle(.secondary)
-                }
+                if let total = ScanModel.totalSizeText(items) { Text(total).foregroundStyle(.secondary) }
             }
         }
     }
@@ -130,7 +149,7 @@ struct ReportView: View {
 
 struct GroupHeader: View {
     let confidence: Confidence
-    let count: Int
+    let items: [FoundItem]
 
     var body: some View {
         HStack(spacing: 6) {
@@ -138,11 +157,16 @@ struct GroupHeader: View {
             Text(confidence.title).fontWeight(.semibold)
             Text(confidence.explanation).foregroundStyle(.secondary)
             Spacer()
-            Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+            Text(summary).foregroundStyle(.secondary).monospacedDigit()
         }
         .padding(.top, 10)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var summary: String {
+        let count = items.count == 1 ? "1 item" : "\(items.count) items"
+        return ScanModel.totalSizeText(items).map { "\(count), \($0)" } ?? count
     }
 }
 
@@ -210,6 +234,21 @@ struct FileIcon: View {
     var body: some View {
         Image(nsImage: NSWorkspace.shared.icon(forFile: path))
             .resizable().frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+struct DropHighlight: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(Color.accentColor, lineWidth: 3)
+            .background(Color.accentColor.opacity(0.08))
+            .overlay {
+                Label("Drop to scan", systemImage: "arrow.down.app")
+                    .font(.title3.bold())
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+            }
+            .allowsHitTesting(false)
     }
 }
 

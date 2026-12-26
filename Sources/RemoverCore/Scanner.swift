@@ -3,7 +3,7 @@ import Foundation
 /// Finds the files that belong to an app. Only ever reads.
 public struct Scanner: Sendable {
     public let environment: ScanEnvironment
-    let reader: AppReader
+    public let reader: AppReader
 
     public init(environment: ScanEnvironment = .current, reader: AppReader = AppReader()) {
         self.environment = environment
