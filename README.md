@@ -1,0 +1,2 @@
+suRemover
+{superuser}
